@@ -1,0 +1,972 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Free Fire Locations List</title>
+    <style>
+        /* Base Styles */
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        body { 
+            margin: 0; background: #f0f0f0; 
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; 
+            height: 100dvh; width: 100%; overflow: hidden; 
+            font-size: 4vmin; touch-action: none; /* Prevent scroll on gesture area */
+        }
+        
+        :root { 
+            --marker-size: 10vmin; 
+            --line-width: 0.3vmin;
+            --line-dash: 0.5vmin;
+        }
+
+        .view {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            overflow-y: auto; transition: transform 0.3s cubic-bezier(0.4, 0.0, 0.2, 1);
+            background: #f0f0f0;
+            touch-action: pan-y; /* Allow vertical scroll for list */
+        }
+
+        #list-view { z-index: 1; padding-bottom: 25vmin; }
+        
+        h1 { 
+            text-align: center; color: #333; margin-top: 6vmin; padding: 0 4vmin; 
+            font-size: 5.5vmin; line-height: 1.2; font-weight: 800;
+        }
+        .line-title { width: 100%; height: 1.5vmin; background: red; margin-top: 3vmin; margin-bottom: 5vmin; }
+
+        .map-list { display: flex; flex-direction: column; gap: 3vmin; padding: 0 4vmin; }
+
+        .map-item {
+            display: flex; align-items: center; background: white;
+            border-radius: 3vmin; padding: 2.5vmin;
+            box-shadow: 0 0.5vmin 1vmin rgba(0,0,0,0.05);
+        }
+
+        .map-info { flex: 1; display: flex; align-items: center; cursor: pointer; }
+        .map-info:active { opacity: 0.7; }
+        .map-number { font-size: 5vmin; font-weight: 900; color: #ccc; margin-right: 3vmin; min-width: 6vmin; text-align: center; }
+        .map-item img { width: 15vmin; height: 15vmin; border-radius: 2vmin; object-fit: cover; margin-right: 3vmin; background: #eee; }
+        .map-item .map-name { font-weight: bold; color: #333; font-size: 4.5vmin; flex: 1; }
+
+        .delete-btn {
+            background: #fee2e2; border: none; width: 10vmin; height: 10vmin;
+            border-radius: 50%; display: flex; align-items: center; justify-content: center;
+            color: #ef4444; cursor: pointer; margin-left: 2vmin; flex-shrink: 0;
+        }
+        .delete-btn svg { width: 5vmin; height: 5vmin; }
+
+        #detail-view {
+            z-index: 2; background: white; color: #333;
+            display: flex; flex-direction: column; transform: translateX(100%);
+        }
+        #detail-view.active { transform: translateX(0); }
+
+        /* Locked State Styles */
+        .is-locked .marker-delete-btn { display: none !important; }
+        .is-locked .action-btn:not(#lock-btn) { opacity: 0.5; pointer-events: none; filter: grayscale(1); }
+        .is-locked .marker-name-input { pointer-events: none; color: #999; background: #f0f0f0; }
+
+        .detail-header {
+            padding: 4vmin; display: flex; align-items: center;
+            border-bottom: 1px solid #eee; background: white; z-index: 10; flex-shrink: 0;
+        }
+
+        .back-btn {
+            background: none; border: none; color: #333; font-size: 5vmin; font-weight: bold;
+            cursor: pointer; padding: 1vmin; display: flex; align-items: center;
+        }
+        .back-btn svg { width: 6vmin; height: 6vmin; margin-right: 1vmin; fill: currentColor; }
+
+        .detail-content {
+            flex: 1; display: flex; flex-direction: column; align-items: center;
+            padding: 2vmin 4vmin 8vmin 4vmin; width: 100%; overflow-y: auto;
+        }
+
+        #detail-title { font-size: 5.5vmin; font-weight: 800; color: #111; margin-top: 0; margin-bottom: 2vmin; }
+
+        .img-wrapper {
+            width: 100%; aspect-ratio: 1 / 1; border-radius: 3vmin;
+            box-shadow: 0 2vmin 6vmin rgba(0,0,0,0.15); background: #111;
+            flex-shrink: 0; 
+            /* Flex center to properly contain inner image */
+            display: flex; justify-content: center; align-items: center;
+            overflow: hidden;
+            touch-action: none; /* Critical for dragging */
+        }
+
+        #zoom-container {
+            position: relative; 
+            transform-origin: center center; will-change: transform;
+            /* Auto size to shrink-wrap image */
+            width: auto; height: auto;
+        }
+
+        #detail-img { 
+            /* Max dimension matches wrapper, auto width/height keeps aspect ratio */
+            max-width: 100%; max-height: 100%; 
+            display: block; 
+            pointer-events: none; 
+            /* No object-fit here, we rely on img element dimensions */
+        }
+        
+        #connections {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; z-index: 1;
+        }
+        
+        .connection-line {
+            stroke-width: var(--line-width);
+            stroke-dasharray: var(--line-dash);
+        }
+
+        .marker {
+            position: absolute; 
+            width: var(--marker-size); height: var(--marker-size);
+            transform: translate3d(-50%, -50%, 0); /* Center marker on its coordinates */
+            transform-origin: center center;
+            z-index: 10;
+            filter: drop-shadow(0 0.5vmin 0.5vmin rgba(0,0,0,0.5));
+            pointer-events: auto;
+            transition: z-index 0s, filter 0.2s;
+            cursor: grab;
+            touch-action: none; /* Critical for touch drag */
+        }
+        .marker:active { cursor: grabbing; }
+        
+        /* Highlight state for generated code */
+        .marker.active { 
+            z-index: 20; 
+            filter: invert(1) drop-shadow(0 0 2px black); /* Negative color effect */
+        }
+        
+        .marker svg { width: 100%; height: 100%; overflow: visible; }
+        
+        .marker-delete-btn {
+            position: absolute; top: -10%; right: -10%;
+            width: 3.5vmin; height: 3.5vmin; /* Smaller button */
+            background: white; border-radius: 50%;
+            color: #ef4444; font-weight: bold;
+            display: none; align-items: center; justify-content: center;
+            box-shadow: 0 0.5vmin 1vmin rgba(0,0,0,0.2);
+            cursor: pointer; border: 0.3vmin solid #ef4444;
+            font-size: 2.2vmin; line-height: 1; /* Smaller font */
+        }
+        .marker.active .marker-delete-btn { display: flex; }
+
+        /* Tips Styles */
+        .tips-box { width: 100%; margin-top: 3vmin; border-radius: 2vmin; overflow: hidden; background: white; box-shadow: 0 0.5vmin 1vmin rgba(0,0,0,0.05); border: 1px solid #eee; flex-shrink: 0; }
+        .tips-header { padding: 2.5vmin; background: #f9f9f9; display: flex; justify-content: space-between; align-items: center; font-weight: bold; cursor: pointer; font-size: 3.5vmin; color: #444; user-select: none; }
+        .tips-body { display: none; padding: 2.5vmin; font-family: monospace; font-size: 3vmin; color: #666; background: white; border-top: 1px solid #eee; }
+        .tips-body.open { display: block; }
+
+        .controls-area {
+            width: 100%; padding: 3vmin 0; display: flex; flex-direction: column; align-items: center; gap: 4vmin; flex-shrink: 0;
+        }
+
+        .buttons-row {
+            display: flex; gap: 3vmin; flex-wrap: wrap; justify-content: center;
+        }
+        
+        .action-btn {
+            background: #333; color: white; border: none; padding: 1.5vmin 3vmin; border-radius: 2vmin;
+            font-weight: bold; font-size: 3.2vmin; display: flex; align-items: center; gap: 1.5vmin;
+            box-shadow: 0 1vmin 2vmin rgba(0,0,0,0.2); cursor: pointer;
+        }
+        .action-btn:active { transform: scale(0.95); }
+        .action-btn svg { width: 4.5vmin; height: 4.5vmin; fill: white; }
+
+        .btn-green { background: #166534; }
+        .btn-yellow { background: #ca8a04; color: white; }
+        .btn-gray { background: #4b5563; color: white; }
+        .btn-purple { background: #6b21a8; color: white; }
+
+        .slider-group { width: 90%; display: flex; flex-direction: column; align-items: center; margin-top: 2vmin; }
+        .slider-group label { font-size: 3vmin; font-weight: bold; color: #999; margin-bottom: 1.5vmin; text-transform: uppercase; }
+        
+        /* Robust slider styling for all browsers */
+        input[type=range] {
+            -webkit-appearance: none; appearance: none;
+            width: 100%; height: 2vmin;
+            background: #e5e7eb; border-radius: 1vmin;
+            outline: none; cursor: pointer;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none; appearance: none;
+            width: 5vmin; height: 5vmin;
+            border-radius: 50%;
+            background: #2563eb;
+            cursor: pointer;
+            box-shadow: 0 0.5vmin 1vmin rgba(0,0,0,0.2);
+        }
+        input[type=range]::-moz-range-thumb {
+            width: 5vmin; height: 5vmin;
+            border-radius: 50%;
+            background: #2563eb;
+            cursor: pointer;
+            border: none;
+            box-shadow: 0 0.5vmin 1vmin rgba(0,0,0,0.2);
+        }
+
+        .zoom-hint { font-size: 3.5vmin; color: #999; margin-top: 1vmin; }
+
+        /* Marker List Styles */
+        .marker-list-container {
+            width: 100%; margin-top: 2vmin; display: flex; flex-direction: column; gap: 2vmin; flex-shrink: 0;
+        }
+        .marker-list-title {
+            font-size: 4vmin; font-weight: bold; color: #555; text-align: center;
+        }
+        #marker-list {
+            max-height: 35vmin; overflow-y: auto;
+            background: white; border-radius: 2vmin; padding: 1vmin;
+            border: 1px solid #eee; box-shadow: 0 0.5vmin 1vmin rgba(0,0,0,0.05);
+        }
+        .list-item {
+            display: flex; flex-direction: column; padding: 2vmin; /* Changed to column for better vertical stacking */
+            background: #f9f9f9; margin-bottom: 1vmin; border-radius: 1.5vmin;
+            font-size: 3.5vmin; border: 1px solid #f0f0f0;
+            transition: all 0.2s;
+            cursor: pointer;
+        }
+        .list-item.active {
+            border: 2px solid #3b82f6;
+            background-color: #eff6ff;
+        }
+        
+        .marker-name-input {
+            border: 1px solid #e5e7eb; 
+            background: #ffffff;
+            border-radius: 1vmin;
+            padding: 1vmin 2vmin;
+            font-size: 3.5vmin; 
+            font-weight: bold; 
+            color: #1f2937;
+            width: 100%; 
+            outline: none; 
+            -webkit-appearance: none; /* Crucial for iOS/Safari visibility */
+            appearance: none;
+            display: block;
+        }
+        .marker-name-input:focus { border-color: #3b82f6; box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.1); }
+        .marker-name-input:disabled { background-color: #f3f4f6; color: #9ca3af; }
+
+        .line { position: fixed; bottom: 18vmin; left: 0; width: 100%; height: 1.5vmin; background: red; z-index: 10; }
+        .fab {
+            position: fixed; bottom: 3vmin; left: 50%; transform: translateX(-50%);
+            width: 14vmin; height: 14vmin; background: #3b82f6; color: white;
+            border: none; border-radius: 50%; font-size: 8vmin;
+            box-shadow: 0 1vmin 2vmin rgba(0,0,0,0.1); cursor: pointer;
+            z-index: 20; display: flex; align-items: center; justify-content: center;
+        }
+    </style>
+</head>
+<body>
+    <div id="list-view" class="view">
+        <h1>Melhores localizações de mapa no Free Fire</h1>
+        <div class="line-title"></div>
+        <div class="map-list">
+            <!-- Loaded via JS -->
+        </div>
+        <div class="line"></div>
+        <button class="fab" onclick="initAddMap()">+</button>
+    </div>
+
+    <div id="detail-view" class="view">
+        <div class="detail-header">
+            <button class="back-btn" onclick="hideDetail()">
+                <svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
+                Voltar
+            </button>
+        </div>
+        <div class="detail-content">
+            <h2 id="detail-title">Nome do Mapa</h2>
+            <div class="img-wrapper" id="gesture-area">
+                <div id="zoom-container">
+                    <img id="detail-img" src="" alt="">
+                    <!-- Connections SVG Layer -->
+                    <svg id="connections" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+                    <!-- Markers appear here -->
+                </div>
+            </div>
+            
+            <!-- Tips Section -->
+            <div class="tips-box">
+                <div class="tips-header" onclick="toggleTips()">
+                    <span>Dicas</span>
+                    <span id="tips-arrow">▼</span>
+                </div>
+                <div id="tips-content" class="tips-body">
+                    Você pode editar isso: translate3d(-50%, -50%, 0) em HTML
+                </div>
+            </div>
+
+            <div class="controls-area">
+                <div class="buttons-row">
+                    <button class="action-btn" onclick="addMarkerCenter('red')">
+                        <svg viewBox="0 0 24 24">
+                            <path fill="#ef4444" d="M12 0C7.58 0 4 3.58 4 8C4 13.54 12 24 12 24C12 24 20 13.54 20 8C20 3.58 16.42 0 12 0Z"/>
+                            <text x="12" y="10.5" font-size="9" text-anchor="middle" dominant-baseline="middle">💀</text>
+                        </svg>
+                        Morte
+                    </button>
+                    <button class="action-btn btn-green" onclick="addMarkerCenter('green')">
+                        <svg viewBox="0 0 24 24">
+                             <path fill="#4ade80" d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/>
+                        </svg>
+                        Seguro
+                    </button>
+                    <button class="action-btn btn-purple" onclick="addMarkerCenter('purple')">
+                        <svg viewBox="0 0 24 24">
+                             <circle cx="12" cy="12" r="10" fill="#d8b4fe" />
+                        </svg>
+                        Respawn
+                    </button>
+                    <button id="lock-btn" class="action-btn btn-gray" onclick="toggleLock()">
+                        <svg viewBox="0 0 24 24" id="lock-icon">
+                             <path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/>
+                        </svg>
+                    </button>
+                </div>
+
+                <div class="slider-group">
+                    <label>Tamanho do Marcador</label>
+                    <input type="range" id="size-slider" min="2" max="50" value="10" oninput="updateMarkerSize(this.value)">
+                </div>
+                <div class="slider-group">
+                    <label>Zoom (Preview)</label>
+                    <input type="range" id="zoom-slider" min="1" max="3" step="0.1" value="1" oninput="updateZoom(this.value)">
+                </div>
+            </div>
+
+            <div class="marker-list-container">
+                <div class="marker-list-title">Marcadores <span id="marker-count">(0)</span></div>
+                <div id="marker-list"></div>
+            </div>
+
+            <p class="zoom-hint">Segure e arraste o marcador</p>
+        </div>
+    </div>
+    <input type="file" id="imageInput" accept="image/*" style="display: none;" onchange="handleFileSelect(this)">
+
+    <script>
+        const initialData = [];
+        let appData = [];
+        
+        let currentMap = null;
+        let currentMarkers = []; // Reference to currentMap.markers for backward compat logic
+        
+        let draggingMarker = null;
+        let activeMarkerId = null;
+        let isLocked = false;
+        let dragStart = { x: 0, y: 0 };
+        let markerStart = { x: 0, y: 0 };
+        let panX = 0;
+        let panY = 0;
+        let startPanX = 0;
+        let startPanY = 0;
+        let isPanning = false;
+        let currentZoom = 1;
+        
+        let hasMoved = false;
+        let startMoveX = 0;
+        let startMoveY = 0;
+
+        function init() {
+            try {
+                const stored = localStorage.getItem('ff_locations_save');
+                if (stored) {
+                    appData = JSON.parse(stored);
+                } else {
+                    appData = initialData;
+                }
+            } catch(e) {
+                appData = initialData;
+            }
+            renderList();
+        }
+        
+        function saveData() {
+            localStorage.setItem('ff_locations_save', JSON.stringify(appData));
+        }
+
+        function renderList() {
+            const list = document.querySelector('.map-list');
+            if(!list) return;
+            
+            if(appData.length === 0) {
+                list.innerHTML = '<div style="text-align:center;color:#999;margin-top:5vmin;">Adicione um local</div>';
+                return;
+            }
+
+            list.innerHTML = appData.map((m, index) => {
+                // Sanitize text for HTML output to prevent simple injection
+                const safeName = m.name.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+                const safeUrl = m.url.replace(/"/g, '%22'); 
+                
+                return `
+                <div class="map-item" id="map-item-${m.id}">
+                    <div class="map-info" onclick="openMap(${m.id})">
+                        <span class="map-number">${index + 1}</span>
+                        <img src="${safeUrl}" alt="${safeName}">
+                        <div class="map-name">${safeName}</div>
+                    </div>
+                    <button class="delete-btn" onclick="deleteMap(event, ${m.id})" title="Apagar">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2-2h4a2 2 0 0 1 2-2h4a2 2 0 0 1 2-2h4a2 2 0 0 1 2-2h4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                    </button>
+                </div>`;
+            }).join('');
+            
+            updateNumbers();
+        }
+
+        function openMap(id) {
+            currentMap = appData.find(m => m.id === id);
+            if (!currentMap) return;
+            
+            // Ensure markers array exists
+            if (!currentMap.markers) currentMap.markers = [];
+            currentMarkers = currentMap.markers; // Reference assignment
+            
+            // Initialize default markers if needed, similar to React logic
+            currentMarkers.forEach(m => {
+                if(!m.type) m.type = 'red';
+                if(!m.name) m.name = (m.type === 'green' ? 'Seguro' : m.type === 'purple' ? 'Respawn' : m.type === 'enemy' ? 'Inimigo' : m.type === 'route' ? 'Rota' : 'Morte');
+            });
+
+            document.getElementById('detail-title').innerText = currentMap.name;
+            const img = document.getElementById('detail-img');
+            img.src = currentMap.url;
+            
+            const size = currentMap.markerSize || 10;
+            updateMarkerSize(size);
+            
+            const sizeSlider = document.getElementById('size-slider');
+            if(sizeSlider) sizeSlider.value = size;
+
+            const zoomSlider = document.getElementById('zoom-slider');
+            if(zoomSlider) zoomSlider.value = 1;
+            
+            panX = 0; panY = 0; currentZoom = 1;
+            updateTransform();
+            
+            activeMarkerId = null;
+            isLocked = false;
+            updateLockUI();
+            
+            renderMapPins(); 
+            renderMarkerList(); 
+            document.getElementById('detail-view').classList.add('active');
+        }
+        
+        function hideDetail() { 
+            document.getElementById('detail-view').classList.remove('active'); 
+            currentMap = null;
+            saveData(); // Ensure save on exit
+        }
+        
+        function updateMarkerSize(val) {
+            document.documentElement.style.setProperty('--marker-size', val + 'vmin');
+            document.documentElement.style.setProperty('--line-width', (val * 0.03) + 'vmin');
+            document.documentElement.style.setProperty('--line-dash', (val * 0.05) + 'vmin');
+            if(currentMap) {
+                currentMap.markerSize = parseInt(val);
+                saveData();
+            }
+        }
+
+        function updateZoom(val) {
+            currentZoom = parseFloat(val);
+            if (currentZoom === 1) {
+                panX = 0;
+                panY = 0;
+            }
+            updateTransform();
+        }
+        
+        function updateTransform() {
+            const el = document.getElementById('zoom-container');
+            if(el) el.style.transform = `translate(${panX}px, ${panY}px) scale(${currentZoom})`;
+        }
+
+        function toggleLock() {
+            isLocked = !isLocked;
+            updateLockUI();
+            renderMarkerList();
+        }
+
+        function updateLockUI() {
+            const btn = document.getElementById('lock-btn');
+            const view = document.getElementById('detail-view');
+            const icon = document.getElementById('lock-icon');
+            
+            if(isLocked) {
+                view.classList.add('is-locked');
+                btn.classList.remove('btn-gray');
+                btn.classList.add('btn-yellow');
+                icon.innerHTML = '<path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/>';
+            } else {
+                view.classList.remove('is-locked');
+                btn.classList.add('btn-gray');
+                btn.classList.remove('btn-yellow');
+                icon.innerHTML = '<path d="M12 17c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm6-9h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6h1.9c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm0 12H6V10h12v10z"/>';
+            }
+        }
+        
+        function toggleTips() {
+            const body = document.getElementById('tips-content');
+            const arrow = document.getElementById('tips-arrow');
+            if (body && arrow) {
+                if (body.classList.contains('open')) {
+                    body.classList.remove('open');
+                    arrow.textContent = '▼';
+                } else {
+                    body.classList.add('open');
+                    arrow.textContent = '▲';
+                }
+            }
+        }
+        
+        function renderConnections() {
+             const svgLayer = document.getElementById('connections');
+             if(!svgLayer) return;
+             svgLayer.innerHTML = '';
+             currentMarkers.forEach(m => {
+                 if(m.parentId) {
+                     const parent = currentMarkers.find(p => p.id === m.parentId);
+                     if(parent) {
+                         const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+                         line.setAttribute("x1", parent.x + "%");
+                         line.setAttribute("y1", parent.y + "%");
+                         line.setAttribute("x2", m.x + "%");
+                         line.setAttribute("y2", m.y + "%");
+                         line.setAttribute("class", "connection-line");
+                         
+                         if (m.type === 'route') {
+                              line.setAttribute("stroke", "rgba(59, 130, 246, 0.6)");
+                         } else {
+                              line.setAttribute("stroke", "rgba(255, 0, 0, 0.6)");
+                         }
+                         svgLayer.appendChild(line);
+                     }
+                 }
+             });
+        }
+        
+        function updateActiveMarker() {
+            currentMarkers.forEach(m => {
+                 const el = document.getElementById('marker-' + m.id);
+                 if(el) {
+                     if(m.id === activeMarkerId) {
+                         el.classList.add('active');
+                         el.style.zIndex = '30';
+                         el.style.filter = 'invert(1) drop-shadow(0 0 2px black)';
+                     } else {
+                         el.classList.remove('active');
+                         el.style.zIndex = '10';
+                         el.style.filter = 'drop-shadow(0 0.5vmin 0.5vmin rgba(0,0,0,0.5))';
+                     }
+                 }
+            });
+        }
+
+        function renderMapPins() {
+            const container = document.getElementById('zoom-container');
+            
+            // Only remove markers, not the SVG or image
+            const oldMarkers = container.querySelectorAll('.marker');
+            oldMarkers.forEach(m => m.remove());
+            
+            // Render Connections first
+            renderConnections();
+            
+            const redSVG = `
+                <svg viewBox="0 0 24 24" style="width:100%;height:100%;">
+                    <path fill="#ef4444" d="M12 0C7.58 0 4 3.58 4 8C4 13.54 12 24 12 24C12 24 20 13.54 20 8C20 3.58 16.42 0 12 0Z"/>
+                    <text x="12" y="10.5" font-size="9" text-anchor="middle" dominant-baseline="middle">💀</text>
+                </svg>`;
+            
+            const greenSVG = `
+                 <svg viewBox="0 0 24 24" style="width:100%;height:100%;">
+                      <path fill="#4ade80" d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/>
+                 </svg>`;
+
+            const purpleSVG = `
+                 <svg viewBox="0 0 24 24" style="width:100%;height:100%;">
+                      <circle cx="12" cy="12" r="10" fill="#a855f7" />
+                 </svg>`;
+                 
+            const enemySVG = `
+                 <svg viewBox="0 0 24 24" style="width:100%;height:100%;">
+                      <circle cx="12" cy="12" r="10" fill="#f87171" stroke="#b91c1c" stroke-width="2"/>
+                      <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" fill="#b91c1c" transform="scale(0.6) translate(8, 8)"/>
+                 </svg>`;
+
+            const routeSVG = `
+                 <svg viewBox="0 0 24 24" style="width:100%;height:100%;">
+                    <circle cx="12" cy="12" r="10" fill="#3b82f6" stroke="white" stroke-width="2" />
+                 </svg>`;
+
+            currentMarkers.forEach(m => {
+                const el = document.createElement('div');
+                el.className = 'marker';
+                if (m.id === activeMarkerId) {
+                    el.classList.add('active');
+                    el.style.zIndex = '30';
+                    el.style.filter = 'invert(1) drop-shadow(0 0 2px black)';
+                } else {
+                    el.style.zIndex = '10';
+                    el.style.filter = 'drop-shadow(0 0.5vmin 0.5vmin rgba(0,0,0,0.5))';
+                }
+                if (m.type === 'route') el.classList.add('route');
+
+                el.id = 'marker-' + m.id;
+                el.style.left = m.x + '%';
+                el.style.top = m.y + '%';
+                
+                const deleteBtn = document.createElement('div');
+                deleteBtn.className = 'marker-delete-btn';
+                deleteBtn.innerText = '×';
+                // IMPORTANT: Prevent drag start when clicking delete
+                deleteBtn.onpointerdown = (e) => e.stopPropagation();
+                deleteBtn.onclick = (e) => removeMarker(e, m.id);
+
+                el.innerHTML = (m.type === 'green' ? greenSVG : m.type === 'purple' ? purpleSVG : m.type === 'enemy' ? enemySVG : m.type === 'route' ? routeSVG : redSVG);
+                el.appendChild(deleteBtn);
+                
+                el.onclick = (e) => toggleMarker(e, m.id);
+
+                el.addEventListener('pointerdown', (e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    if(isLocked) return;
+                    
+                    el.setPointerCapture(e.pointerId);
+                    
+                    draggingMarker = m;
+                    dragStart = { x: e.pageX, y: e.pageY };
+                    markerStart = { x: m.x, y: m.y };
+                    el.style.opacity = '0.7';
+                    activeMarkerId = m.id;
+                    
+                    updateActiveMarker(); // Just update visual state, don't destroy DOM
+                    highlightActiveMarkerInList(); 
+                });
+
+                el.addEventListener('pointerup', (e) => {
+                    el.releasePointerCapture(e.pointerId);
+                });
+
+                container.appendChild(el);
+            });
+        }
+
+        function highlightActiveMarkerInList() {
+            const items = document.querySelectorAll('.list-item');
+            items.forEach(item => item.classList.remove('active'));
+            
+            if (activeMarkerId !== null) {
+                const activeItem = document.getElementById('list-item-' + activeMarkerId);
+                if (activeItem) activeItem.classList.add('active');
+            }
+        }
+
+        function renderMarkerList() {
+            const list = document.getElementById('marker-list');
+            const countSpan = document.getElementById('marker-count');
+            
+            list.innerHTML = '';
+            countSpan.innerText = '(' + currentMarkers.length + ')';
+            
+            if(currentMarkers.length === 0) {
+                 list.innerHTML = '<div style="color:#999;text-align:center;padding:2vmin;font-size:3.5vmin;">Nenhum marcador</div>';
+            }
+
+            currentMarkers.forEach((m, i) => {
+                const item = document.createElement('div');
+                item.className = 'list-item';
+                item.id = 'list-item-' + m.id; // Added ID for targeting
+                if(m.id === activeMarkerId) item.classList.add('active');
+                
+                const typeName = m.type === 'red' ? 'Morte' : m.type === 'purple' ? 'Respawn' : m.type === 'enemy' ? 'Inimigo' : m.type === 'route' ? 'Rota' : 'Seguro';
+                const rawName = m.name || typeName;
+                const safeName = rawName.replace(/"/g, '&quot;');
+                
+                const inputHtml = `<input class="marker-name-input" type="text" value="${safeName}" oninput="updateMarkerName(${m.id}, this.value)" ${isLocked ? 'disabled' : ''} />`;
+                
+                const delBtn = isLocked ? '' : `<button onclick="removeMarker(event, ${m.id})" style="color:#ef4444;font-weight:bold;background:none;border:none;font-size:4vmin;padding:1vmin;">×</button>`;
+                
+                let extraControls = '';
+                // Logic for showing buttons
+                if (!isLocked) {
+                    // Morte (red) or Seguro (green) can have Routes
+                    if (m.type === 'red' || m.type === 'green' || !m.type) {
+                         const enemyBtn = (m.type === 'red' || !m.type) ? `<button onclick="event.stopPropagation(); addMarkerEnemy(${m.id})" style="background:#fef08a;border:1px solid #facc15;color:#854d0e;border-radius:1vmin;padding:0.5vmin 1vmin;font-size:3vmin;font-weight:bold;cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:0.5vmin;">⊕ Inimigo</button>` : '';
+                         const routeBtn = `<button onclick="event.stopPropagation(); addMarkerRoute(${m.id})" style="margin-left:1vmin;background:#dbeafe;border:1px solid #93c5fd;color:#1e40af;border-radius:1vmin;padding:0.5vmin 1vmin;font-size:3vmin;font-weight:bold;cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:0.5vmin;">⊕ Rota</button>`;
+                         extraControls = `<div style="display:flex;justify-content:flex-end;padding-top:0.5vmin;width:100%;">${enemyBtn}${routeBtn}</div>`;
+                    }
+                    // Routes can chain other Routes
+                    else if (m.type === 'route') {
+                         extraControls = `<div style="display:flex;justify-content:flex-end;padding-top:0.5vmin;width:100%;"><button onclick="event.stopPropagation(); addMarkerRoute(${m.id})" style="background:#dbeafe;border:1px solid #93c5fd;color:#1e40af;border-radius:1vmin;padding:0.5vmin 1vmin;font-size:3vmin;font-weight:bold;cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:0.5vmin;">⊕ Rota</button></div>`;
+                    }
+                }
+
+                item.innerHTML = `
+                    <div style="display:flex;align-items:center;width:100%;gap:2vmin;">
+                        <span style="font-weight:bold;color:#ccc;font-size:3vmin;">#${i+1}</span>
+                        ${inputHtml}
+                        ${delBtn}
+                    </div>
+                    ${extraControls}
+                `;
+                
+                item.onclick = (e) => {
+                     // Check if we clicked on input or buttons to avoid triggering row select
+                     if(e.target.tagName !== 'BUTTON' && e.target.tagName !== 'INPUT') {
+                         selectMarker(m.id);
+                     }
+                };
+                
+                const inputEl = item.querySelector('input');
+                if(inputEl) {
+                    // Important: selectMarker now DOES NOT rebuild this list, so focus stays!
+                    inputEl.onfocus = () => selectMarker(m.id);
+                }
+
+                list.appendChild(item);
+            });
+        }
+        
+        function selectMarker(id) {
+            activeMarkerId = id;
+            updateActiveMarker(); // Update visual state
+            highlightActiveMarkerInList(); 
+        }
+        
+        function updateMarkerName(id, val) {
+            const m = currentMarkers.find(x => x.id === id);
+            if(m) {
+                m.name = val;
+                saveData();
+            }
+        }
+        
+        function toggleMarker(e, id) {
+            e.stopPropagation();
+            activeMarkerId = activeMarkerId === id ? null : id;
+            updateActiveMarker();
+            highlightActiveMarkerInList();
+        }
+
+        function removeMarker(e, id) {
+            e.stopPropagation();
+            if(isLocked) return;
+            // Handle recursive delete or filtering in place
+            if(currentMap) {
+                currentMap.markers = currentMap.markers.filter(m => m.id !== id && m.parentId !== id);
+                currentMarkers = currentMap.markers;
+                activeMarkerId = null;
+                renderMapPins(); 
+                renderMarkerList(); 
+                saveData();
+            }
+        }
+
+        function addMarkerCenter(type) {
+            if(isLocked || !currentMap) return;
+            const defaultName = type === 'green' ? 'Seguro' : type === 'purple' ? 'Respawn' : 'Morte';
+            const m = { id: Date.now(), x: 50, y: 50, type: type || 'red', name: defaultName };
+            currentMap.markers.push(m);
+            activeMarkerId = m.id;
+            renderMapPins(); 
+            renderMarkerList(); 
+            saveData();
+        }
+
+        function addMarkerEnemy(parentId) {
+             if(isLocked || !currentMap) return;
+             const parent = currentMap.markers.find(m => m.id === parentId);
+             if(!parent) return;
+             
+             const m = { 
+                 id: Date.now(), 
+                 x: Math.min(95, parent.x + 5), 
+                 y: Math.min(95, parent.y + 5), 
+                 type: 'enemy', 
+                 name: 'Inimigo',
+                 parentId: parentId
+             };
+             currentMap.markers.push(m);
+             activeMarkerId = m.id;
+             renderMapPins();
+             renderMarkerList();
+             saveData();
+        }
+
+        function addMarkerRoute(parentId) {
+             if(isLocked || !currentMap) return;
+             const parent = currentMap.markers.find(m => m.id === parentId);
+             if(!parent) return;
+             
+             const m = { 
+                 id: Date.now(), 
+                 x: Math.min(95, parent.x + 5), 
+                 y: Math.min(95, parent.y + 5), 
+                 type: 'route', 
+                 name: 'Rota',
+                 parentId: parentId
+             };
+             currentMap.markers.push(m);
+             activeMarkerId = m.id;
+             renderMapPins();
+             renderMarkerList();
+             saveData();
+        }
+
+        function deleteMap(event, id) {
+            event.stopPropagation();
+            appData = appData.filter(m => m.id !== id);
+            saveData();
+            renderList();
+        }
+        
+        function updateNumbers() {
+            document.querySelectorAll('.map-number').forEach((num, index) => num.innerText = index + 1);
+        }
+        
+        function initAddMap() { document.getElementById('imageInput').click(); }
+        
+        function handleFileSelect(input) {
+            const file = input.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const imageUrl = e.target.result;
+                setTimeout(() => {
+                    const name = prompt("Nome do Mapa:");
+                    if (name) addMapToList(name, imageUrl);
+                    input.value = '';
+                }, 100);
+            };
+            reader.readAsDataURL(file);
+        }
+        
+        function addMapToList(name, url) {
+            const newMap = {
+                id: Date.now(),
+                name: name,
+                url: url,
+                markers: [],
+                markerSize: 10
+            };
+            appData.push(newMap);
+            saveData();
+            renderList();
+            
+            // Scroll to bottom
+            setTimeout(() => {
+                const list = document.querySelector('.map-list');
+                if(list && list.lastElementChild) {
+                    list.lastElementChild.scrollIntoView({ behavior: 'smooth' });
+                }
+            }, 100);
+        }
+        
+        const container = document.getElementById('zoom-container');
+        const gestureArea = document.getElementById('gesture-area');
+
+        // Pan Logic Listeners (POINTER EVENTS)
+        gestureArea.addEventListener('pointerdown', (e) => {
+            if (draggingMarker) return;
+            
+            // Reset move tracking
+            hasMoved = false;
+            startMoveX = e.pageX;
+            startMoveY = e.pageY;
+
+            // Only allow pan if zoomed in
+            if (currentZoom > 1) {
+                isPanning = true;
+                gestureArea.setPointerCapture(e.pointerId); // Track outside
+                startPanX = e.pageX - panX;
+                startPanY = e.pageY - panY;
+            }
+        });
+
+        gestureArea.addEventListener('pointermove', (e) => {
+            // Track if user actually moved the pointer (to differentiate click vs drag)
+            if (Math.abs(e.pageX - startMoveX) > 5 || Math.abs(e.pageY - startMoveY) > 5) {
+                hasMoved = true;
+            }
+
+            // MARKER DRAG
+            if (draggingMarker) {
+                e.preventDefault();
+                e.stopPropagation();
+                
+                const rect = container.getBoundingClientRect(); 
+                
+                const deltaX = e.pageX - dragStart.x;
+                const deltaY = e.pageY - dragStart.y;
+                
+                const pX = (deltaX / rect.width) * 100;
+                const pY = (deltaY / rect.height) * 100;
+                
+                let newX = markerStart.x + pX;
+                let newY = markerStart.y + pY;
+                
+                newX = Math.max(0, Math.min(100, newX));
+                newY = Math.max(0, Math.min(100, newY));
+                
+                draggingMarker.x = newX;
+                draggingMarker.y = newY;
+                
+                const el = document.getElementById('marker-' + draggingMarker.id);
+                if(el) {
+                    el.style.left = newX + '%';
+                    el.style.top = newY + '%';
+                }
+                
+                // Update lines if this marker has connections - ONLY LINES, NOT DOM
+                renderConnections(); 
+
+                return;
+            }
+            
+            // IMAGE PANNING
+            if (isPanning && currentZoom > 1) {
+                 e.preventDefault(); 
+                 panX = e.pageX - startPanX;
+                 panY = e.pageY - startPanY;
+                 updateTransform();
+            }
+        });
+
+        gestureArea.addEventListener('pointerup', (e) => {
+            if (draggingMarker) {
+                 const el = document.getElementById('marker-' + draggingMarker.id);
+                 if(el) el.style.opacity = '1';
+                 if(el && el.releasePointerCapture) el.releasePointerCapture(e.pointerId);
+                 draggingMarker = null;
+                 saveData(); // Save position on drop
+                 renderConnections(); 
+                 return;
+            }
+            if(isPanning) {
+                gestureArea.releasePointerCapture(e.pointerId);
+                isPanning = false;
+            }
+
+            // If it was just a click (no significant movement), deselect markers
+            if (!hasMoved) {
+                activeMarkerId = null;
+                updateActiveMarker(); // Visual update only
+                highlightActiveMarkerInList();
+            }
+        });
+        
+        // Initialize
+        init();
+    </script>
+</body>
+</html>
